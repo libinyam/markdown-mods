@@ -1336,7 +1336,13 @@ function mdParse(text) {
 // 条目是 footnotes() 手工拼出来的，整套主题样式内联在它之前就跑完了，
 // 所以这里直接把样式写进标签，预览和公众号都吃得住
 function noteHtml(text) {
-  let h = esc(String(text || ''))
+  // 注释里也可能写公式：先把 $…$ 单独排成矢量图，其余部分再转义
+  let h = String(text || '').split(/(\$[^$\n]+\$)/).map(part => {
+    if (part.length > 2 && part[0] === '$' && part[part.length - 1] === '$') {
+      try { return '<span class="tex">' + svg(part.slice(1, -1), false) + '</span>' } catch (e) {}
+    }
+    return esc(part)
+  }).join('')
   h = h.replace(/\*\*([^*\n]+)\*\*/g, '<strong style="font-weight:700">$1</strong>')
   h = h.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em style="font-style:italic">$2</em>')
   return h
