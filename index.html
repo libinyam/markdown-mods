@@ -1325,8 +1325,21 @@ function protectSpaceNotes(text) {
   })
 }
 
+// 加粗交给 marked 时，中文里「的**联积 (join)**是」这种写法它认不出：
+// 结尾 ** 前面是右括号（标点）、后面紧跟汉字，不满足 CommonMark 的边界规则，
+// 结尾前多打一个空格也一样. 所以干脆在公式外面自己把 **…** 换成 <strong>
+// （marked 放行内联 HTML，后面对 strong 的样式处理照旧）
+function relaxBoldSpace(text) {
+  return String(text).split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+\$)/).map(seg => {
+    if (seg.length > 2 && seg[0] === '$' && seg[seg.length - 1] === '$') return seg
+    return seg.replace(/\*\*([^*\n]+?)\s*\*\*/g,
+      (m, inner) => '<strong>' + inner.replace(/\s+$/, '') + '</strong>')
+  }).join('')
+}
+
 function mdParse(text) {
-  return marked.parse(protectSpaceNotes(preprocessInlineLinks(convertBareRefs(text))))
+  // 顺序要紧：{名字} 要趁 ** 还是原始记号时认出来，之后再把 **…** 换成 <strong>
+  return marked.parse(protectSpaceNotes(preprocessInlineLinks(relaxBoldSpace(convertBareRefs(text)))))
 }
 
 // 超链接 → 脚注
