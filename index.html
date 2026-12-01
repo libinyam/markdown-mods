@@ -75,11 +75,14 @@ main { flex: 1; display: flex; min-height: 0; }
 #view .ma-ref-ok { cursor: pointer; }
 /* 查找条：⌘F 唤出，浮在右上 */
 #find {
-  position: fixed; top: 52px; right: 18px; z-index: 60; display: none; gap: 6px; align-items: center;
+  position: fixed; top: 52px; right: 18px; z-index: 60; display: none; flex-direction: column; gap: 6px;
+  width: 350px;
   background: #fff; border: 1px solid #d8dade; border-radius: 8px; padding: 6px 8px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, .12);
 }
 #find.on { display: flex; }
+#find .frow { display: flex; gap: 6px; align-items: center; }
+#find #repQ { flex: 1 1 auto; width: auto; min-width: 0; }
 #find input {
   width: 190px; padding: 4px 8px; border: 1px solid #d8dade; border-radius: 6px;
   font-size: 13px; outline: none;
@@ -502,11 +505,18 @@ img {
   <span id="wc" title="正文字数与字符数"></span></div>
 
 <div id="find">
-  <input id="findQ" type="text" placeholder="查找" autocomplete="off" spellcheck="false">
-  <span class="n" id="findN"></span>
-  <button id="findPrev" title="上一个（Shift+Enter）">↑</button>
-  <button id="findNext" title="下一个（Enter）">↓</button>
-  <button id="findClose" title="关闭（Esc）">×</button>
+  <div class="frow">
+    <input id="findQ" type="text" placeholder="查找" autocomplete="off" spellcheck="false">
+    <span class="n" id="findN"></span>
+    <button id="findPrev" title="上一个（Shift+Enter）">↑</button>
+    <button id="findNext" title="下一个（Enter）">↓</button>
+    <button id="findClose" title="关闭（Esc）">×</button>
+  </div>
+  <div class="frow">
+    <input id="repQ" type="text" placeholder="替换为" autocomplete="off" spellcheck="false">
+    <button id="repOne" title="替换当前这一处（⌘Enter）">替换</button>
+    <button id="repAll" title="全部替换">全部</button>
+  </div>
 </div>
 
 <div class="overlay" id="panel">
@@ -620,13 +630,13 @@ img {
       <tr><td>⌘⇧N</td><td>一键取消 / 应用卡片编号（等同工具栏那个按钮）</td></tr>
       <tr><td>⌘Z</td><td>撤销（自己记历史，快捷键改的字也能撤）</td></tr>
       <tr><td>⌘⇧Z / ⌘Y</td><td>重做</td></tr>
-      <tr><td>⌘F</td><td>查找</td></tr>
+      <tr><td>⌘F</td><td>查找 / 替换</td></tr>
     </table>
     <p>记号已经套着时再按一次就取消；没有选区时直接插入记号，光标停在中间，接着打字即可.</p>
 
     <h3>查找与定位</h3>
     <ul>
-      <li><b>⌘F / Ctrl+F</b> 打开查找条，搜的是左边源码。Enter 下一个、Shift+Enter 上一个、Esc 关闭；光标有选区时会自动填进搜索框。</li>
+      <li><b>⌘F / Ctrl+F</b> 打开查找条，搜的是左边源码。Enter 下一个、Shift+Enter 上一个、Esc 关闭；光标有选区时会自动填进搜索框。下面一行是替换：填好「替换为」，点「替换」改当前这一处、点「全部」改所有（在替换框里按 Enter 也行，⌘Enter 是全部替换）；留空就是把找到的字删掉。</li>
       <li><b>在右边划选一段</b>，左边会跟着选中同一段源码；划选过程中不动，松手那一刻才同步. 左边会滚到那一行，并把它摆在与右栏选中处相同的高度（齐平），一眼就能对上看的是哪句. 同一句话出现多次时，按它在全文里的第几处对位（前后文也一起比），不会一律跳到第一处；跨段落划选就选到对应的整段.</li>
       <li><b>双击右边预览里的文字</b>，左边精确选中那个词；双击公式、图标这类选不中文字的地方，就选中它所在的那一段（连公式一起选中）。</li>
       <li>同步时左边会抢焦点，右边的选区高亮随之消失——这是浏览器行为，左边不聚焦就画不出选区，两者只能要一个.</li>
@@ -2695,6 +2705,58 @@ document.getElementById('findNext').onclick = () => stepFind(1)
 document.getElementById('findPrev').onclick = () => stepFind(-1)
 document.getElementById('findClose').onclick = closeFind
 
+// ── 替换 ──
+const repQ = document.getElementById('repQ')
+
+// 程序化改内容：和手动输入走同一套（快照、重绘、草稿、自动保存）
+function applyEdit(newText, caret) {
+  src.value = newText
+  if (caret != null) src.setSelectionRange(caret, caret)
+  hist.last = 0
+  snap()
+  render()
+  try { localStorage.setItem('draft', src.value) } catch {}
+  scheduleAutoSave()
+}
+
+function replaceOne() {
+  const q = findQ.value
+  if (!q || findAt < 0 || !findHits.length) return
+  const p = findHits[findAt], S = src.value
+  if (S.slice(p, p + q.length).toLowerCase() !== q.toLowerCase()) { runFind(true); return }
+  const rep = repQ.value
+  applyEdit(S.slice(0, p) + rep + S.slice(p + q.length), p + rep.length)
+  runFind(false)
+  if (findHits.length) {
+    const ni = findHits.findIndex(h => h >= p + rep.length)
+    findAt = ni >= 0 ? ni : 0
+    paintFind()
+  }
+  say('已替换 1 处')
+}
+
+function replaceAll() {
+  const q = findQ.value
+  if (!q) return
+  const rep = repQ.value, S = src.value
+  const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')
+  const n = (S.match(re) || []).length
+  if (!n) { say('没有找到：' + q); return }
+  applyEdit(S.replace(re, () => rep), 0)
+  runFind(false)
+  say('已替换 ' + n + ' 处')
+}
+
+document.getElementById('repOne').onclick = replaceOne
+document.getElementById('repAll').onclick = replaceAll
+repQ.addEventListener('keydown', e => {
+  if (e.key === 'Enter') {
+    e.preventDefault()
+    if (e.metaKey || e.ctrlKey) replaceAll(); else replaceOne()
+    repQ.focus()
+  }
+})
+
 document.addEventListener('keydown', e => {
   if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === 'f' || e.key === 'F')) {
     e.preventDefault()
@@ -2702,8 +2764,9 @@ document.addEventListener('keydown', e => {
     return
   }
   if (!findBar.classList.contains('on')) return
-  if (e.key === 'Escape') { e.preventDefault(); closeFind() }
-  else if (e.key === 'Enter') { e.preventDefault(); stepFind(e.shiftKey ? -1 : 1) }
+  if (e.key === 'Escape') { e.preventDefault(); closeFind(); return }
+  if (document.activeElement === repQ) return   // 替换框自己处理 Enter
+  if (e.key === 'Enter') { e.preventDefault(); stepFind(e.shiftKey ? -1 : 1) }
 })
 
 // ── 双击预览 → 左边跳到并选中对应的源码 ──
